@@ -2,7 +2,16 @@ import { inspect } from "node:util";
 
 import { z } from "zod";
 
-import { readCalendarId } from "./caldav/resource-handle.js";
+import { createCalendarId, readCalendarId } from "./caldav/index.js";
+
+const isCanonicalCalendarId = (value: string): boolean => {
+  try {
+    const handle = readCalendarId(value);
+    return createCalendarId(handle.calendarUrl) === value;
+  } catch {
+    return false;
+  }
+};
 
 const optionalUrlSchema = z.preprocess(
   (value) => (value === "" ? undefined : value),
@@ -15,7 +24,7 @@ const environmentSchema = z
     CALDAV_URL: optionalUrlSchema,
     CALDAV_USERNAME: z.string().min(1),
     CALDAV_PASSWORD: z.string().min(1),
-    CALDAV_ALLOWED_CALENDAR_ID: z
+    CALDAV_ALLOWED_CALENDAR_IDS: z
       .string()
       .transform((value) => value.split(",").map((id) => id.trim()))
       .pipe(
@@ -23,14 +32,10 @@ const environmentSchema = z
           z
             .string()
             .min(1)
-            .refine((value) => {
-              try {
-                readCalendarId(value);
-                return true;
-              } catch {
-                return false;
-              }
-            }, "CALDAV_ALLOWED_CALENDAR_ID entries must be calendar_ids from list_calendars"),
+            .refine(
+              isCanonicalCalendarId,
+              "CALDAV_ALLOWED_CALENDAR_IDS entries must be exact calendar_ids from list_calendars",
+            ),
         ),
       )
       .transform((ids) => [...new Set(ids)])
@@ -86,9 +91,9 @@ export const loadConfig = (
     url: parsed.CALDAV_URL ?? defaultICloudUrl,
     username: parsed.CALDAV_USERNAME,
     password: parsed.CALDAV_PASSWORD,
-    ...(parsed.CALDAV_ALLOWED_CALENDAR_ID === undefined
+    ...(parsed.CALDAV_ALLOWED_CALENDAR_IDS === undefined
       ? {}
-      : { allowedCalendarIds: parsed.CALDAV_ALLOWED_CALENDAR_ID }),
+      : { allowedCalendarIds: parsed.CALDAV_ALLOWED_CALENDAR_IDS }),
     transport: parsed.CALDAV_MCP_TRANSPORT,
     host: parsed.CALDAV_MCP_HOST,
     port: parsed.CALDAV_MCP_PORT,

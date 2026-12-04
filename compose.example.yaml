@@ -12,6 +12,9 @@ services:
       CALDAV_PROVIDER: icloud
       CALDAV_USERNAME: ${CALDAV_USERNAME:?Set CALDAV_USERNAME}
       CALDAV_PASSWORD: ${CALDAV_PASSWORD:?Set CALDAV_PASSWORD}
+      # Optional: restrict MCP access to one or more comma-separated calendar_ids from list_calendars.
+      # Leave unset (not blank) to allow all calendars in the account.
+      # CALDAV_ALLOWED_CALENDAR_IDS: opaque-calendar-id-1,opaque-calendar-id-2
       CALDAV_MCP_TRANSPORT: streamable-http
       CALDAV_MCP_HOST: 0.0.0.0
       CALDAV_MCP_PORT: 8100

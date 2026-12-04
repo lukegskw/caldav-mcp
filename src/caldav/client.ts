@@ -3,10 +3,19 @@ import { DAVClient, type DAVCalendar, type DAVCalendarObject } from "tsdav";
 import type { AppConfig } from "../config.js";
 import { createAppError, isAppError } from "../errors.js";
 import {
+  assertCreateFilename,
+  assertResourceUrl,
+  calendarUrlsEqual,
+  createAccessDeniedError,
+  ensureTrailingSlash,
+  resolveAllowedCalendars,
+} from "./access-policy.js";
+import {
   createCalendarId,
   createResourceId,
   readCalendarId,
   readResourceId,
+  type ResourceHandle,
 } from "./resource-handle.js";
 import type {
   CalDavGateway,
@@ -20,12 +29,6 @@ const calendarDiscoveryTtlMilliseconds = 5 * 60 * 1_000;
 type CalendarSnapshot = {
   readonly calendars: readonly DAVCalendar[];
   readonly discoveredAt: number;
-};
-
-const calendarUrlsEqual = (left: string, right: string): boolean => {
-  const withoutTrailingSlash = (value: string): string =>
-    value.endsWith("/") ? value.slice(0, -1) : value;
-  return withoutTrailingSlash(left) === withoutTrailingSlash(right);
 };
 
 const findCalendar = (
@@ -199,89 +202,28 @@ export const createCalDavGateway = (config: AppConfig): CalDavGateway => {
     }
   };
 
-  const accessDenied = (): Error =>
-    createAppError({
-      code: "CALENDAR_ACCESS_DENIED",
-      message:
-        "Calendar access is restricted and the target cannot be authorized",
-    });
+  const isRestricted = config.allowedCalendarIds !== undefined;
 
-  // IDs identify collection URLs, never display names. Do not fall back to a
-  // cached collection (or another collection) when discovery fails or changes.
-  const allowedCalendars = (
-    snapshot: CalendarSnapshot,
-  ): readonly DAVCalendar[] => {
-    const ids = config.allowedCalendarIds;
-    if (ids === undefined || ids.length === 0) {
-      throw accessDenied();
-    }
-    // Validate the whole allowlist before returning any calendar: a missing or
-    // ambiguous entry must not silently turn into a partially applied policy.
-    return ids.map((id) => {
-      const { calendarUrl } = readCalendarId(id);
-      const matches = snapshot.calendars.filter((calendar) =>
-        calendarUrlsEqual(calendar.url, calendarUrl),
-      );
-      const calendar = matches[0];
-      if (
-        matches.length !== 1 ||
-        calendar === undefined ||
-        createCalendarId(calendar.url) !== id
-      ) {
-        throw accessDenied();
-      }
-      return calendar;
-    });
-  };
-
-  const assertResourceUrl = (
+  const assertAllowedResourceUrl = (
     calendar: DAVCalendar,
     resourceUrl: string,
   ): void => {
-    if (config.allowedCalendarIds === undefined) {
-      return;
-    }
-    const collection = new URL(calendar.url);
-    const resource = new URL(resourceUrl);
-    const path = collection.pathname.endsWith("/")
-      ? collection.pathname
-      : `${collection.pathname}/`;
-    const filename = resource.pathname.slice(path.length);
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(filename);
-    } catch {
-      throw accessDenied();
-    }
-    // Only canonical, immediate collection members are usable. In particular,
-    // encoded separators and nested/encoded traversal must not reach CalDAV.
-    if (
-      resource.href !== resourceUrl ||
-      resource.origin !== collection.origin ||
-      resource.username !== "" ||
-      resource.password !== "" ||
-      resource.search !== "" ||
-      resource.hash !== "" ||
-      !resource.pathname.startsWith(path) ||
-      decoded === "" ||
-      decoded === "." ||
-      decoded === ".." ||
-      /[\\/%]/.test(decoded)
-    ) {
-      throw accessDenied();
+    if (isRestricted) {
+      assertResourceUrl(calendar, resourceUrl);
     }
   };
 
   const resolveCalendar = async (calendarId: string): Promise<DAVCalendar> => {
     if (config.allowedCalendarIds !== undefined) {
       if (!config.allowedCalendarIds.includes(calendarId)) {
-        throw accessDenied();
+        throw createAccessDeniedError();
       }
-      const calendar = allowedCalendars(await discoverCalendars()).find(
-        (candidate) => createCalendarId(candidate.url) === calendarId,
-      );
+      const calendar = resolveAllowedCalendars(
+        (await discoverCalendars()).calendars,
+        config.allowedCalendarIds,
+      ).find((candidate) => createCalendarId(candidate.url) === calendarId);
       if (calendar === undefined) {
-        throw accessDenied();
+        throw createAccessDeniedError();
       }
       return calendar;
     }
@@ -320,10 +262,9 @@ export const createCalDavGateway = (config: AppConfig): CalDavGateway => {
   const listCalendars = (): Promise<readonly CalendarInfo[]> =>
     protect(async () => {
       const snapshot = await discoverCalendars();
-      const calendars =
-        config.allowedCalendarIds === undefined
-          ? snapshot.calendars
-          : allowedCalendars(snapshot);
+      const calendars = isRestricted
+        ? resolveAllowedCalendars(snapshot.calendars, config.allowedCalendarIds)
+        : snapshot.calendars;
       return calendars.map((calendar) => ({
         calendarId: createCalendarId(calendar.url),
         displayName: calendarDisplayName(calendar),
@@ -346,7 +287,7 @@ export const createCalDavGateway = (config: AppConfig): CalDavGateway => {
       useMultiGet: true,
     });
     return resources.map((resource) => {
-      assertResourceUrl(calendar, resource.url);
+      assertAllowedResourceUrl(calendar, resource.url);
       return toResource(calendar, resource);
     });
   };
@@ -360,35 +301,62 @@ export const createCalDavGateway = (config: AppConfig): CalDavGateway => {
       return fetchResources(calendar, range);
     });
 
+  const fetchResourceByHandle = async (
+    calendar: DAVCalendar,
+    handle: ResourceHandle,
+  ): Promise<CalendarResource> => {
+    assertAllowedResourceUrl(calendar, handle.resourceUrl);
+    let resources: readonly CalendarResource[];
+    try {
+      resources = await fetchResources(calendar, undefined, [
+        handle.resourceUrl,
+      ]);
+    } catch (cause) {
+      if (isAppError(cause) && cause.code === "CALENDAR_ACCESS_DENIED") {
+        throw cause;
+      }
+      resources = await fetchResources(calendar);
+    }
+    const resource = resources.find(
+      (candidate) => candidate.url === handle.resourceUrl,
+    );
+    if (resource === undefined) {
+      throw createAppError({
+        code: "EVENT_NOT_FOUND",
+        message: "The calendar event was not found",
+      });
+    }
+    return resource;
+  };
+
   const getResource = (resourceId: string): Promise<CalendarResource> =>
     protect(async () => {
       const handle = readResourceId(resourceId);
       const calendar = await resolveCalendar(
         createCalendarId(handle.calendarUrl),
       );
-      assertResourceUrl(calendar, handle.resourceUrl);
-      let resources: readonly CalendarResource[];
-      try {
-        resources = await fetchResources(calendar, undefined, [
-          handle.resourceUrl,
-        ]);
-      } catch (cause) {
-        if (isAppError(cause) && cause.code === "CALENDAR_ACCESS_DENIED") {
-          throw cause;
-        }
-        resources = await fetchResources(calendar);
-      }
-      const resource = resources.find(
-        (candidate) => candidate.url === handle.resourceUrl,
-      );
-      if (resource === undefined) {
-        throw createAppError({
-          code: "EVENT_NOT_FOUND",
-          message: "The calendar event was not found",
-        });
-      }
-      return resource;
+      return fetchResourceByHandle(calendar, handle);
     });
+
+  const resolveCreateResourceUrl = (
+    calendar: DAVCalendar,
+    filename: string,
+  ): string => {
+    if (isRestricted) {
+      assertCreateFilename(filename);
+    }
+    let resourceUrl: string;
+    try {
+      resourceUrl = new URL(filename, ensureTrailingSlash(calendar.url)).href;
+    } catch (cause) {
+      if (isRestricted) {
+        throw createAccessDeniedError();
+      }
+      throw cause;
+    }
+    assertAllowedResourceUrl(calendar, resourceUrl);
+    return resourceUrl;
+  };
 
   const createResource = (
     calendarId: string,
@@ -397,14 +365,7 @@ export const createCalDavGateway = (config: AppConfig): CalDavGateway => {
   ): Promise<CalendarResource> =>
     protect(async () => {
       const calendar = await resolveCalendar(calendarId);
-      if (
-        config.allowedCalendarIds !== undefined &&
-        (filename === "" || /[\\/%?#]/.test(decodeURIComponent(filename)))
-      ) {
-        throw accessDenied();
-      }
-      const resourceUrl = new URL(filename, calendar.url).href;
-      assertResourceUrl(calendar, resourceUrl);
+      const resourceUrl = resolveCreateResourceUrl(calendar, filename);
       const response = await client.createCalendarObject({
         calendar,
         filename,
@@ -424,12 +385,30 @@ export const createCalDavGateway = (config: AppConfig): CalDavGateway => {
       return resource;
     });
 
+  const authorizeWrite = async (
+    resource: CalendarResource,
+  ): Promise<DAVCalendar | undefined> => {
+    if (!isRestricted) {
+      return undefined;
+    }
+    const calendar = await resolveCalendar(resource.calendarId);
+    const handle = readResourceId(resource.resourceId);
+    if (
+      createCalendarId(handle.calendarUrl) !== resource.calendarId ||
+      handle.resourceUrl !== resource.url
+    ) {
+      throw createAccessDeniedError();
+    }
+    assertResourceUrl(calendar, resource.url);
+    return calendar;
+  };
+
   const updateResource = (
     resource: CalendarResource,
     data: string,
   ): Promise<CalendarResource> =>
     protect(async () => {
-      await authorizeWrite(resource);
+      const authorizedCalendar = await authorizeWrite(resource);
       const response = await client.updateCalendarObject({
         calendarObject: {
           url: resource.url,
@@ -438,6 +417,12 @@ export const createCalDavGateway = (config: AppConfig): CalDavGateway => {
         },
       });
       assertSuccessfulResponse(response);
+      if (authorizedCalendar !== undefined) {
+        return fetchResourceByHandle(
+          authorizedCalendar,
+          readResourceId(resource.resourceId),
+        );
+      }
       return getResource(resource.resourceId);
     });
 
@@ -453,21 +438,6 @@ export const createCalDavGateway = (config: AppConfig): CalDavGateway => {
       });
       assertSuccessfulResponse(response);
     });
-
-  const authorizeWrite = async (resource: CalendarResource): Promise<void> => {
-    if (config.allowedCalendarIds === undefined) {
-      return;
-    }
-    const calendar = await resolveCalendar(resource.calendarId);
-    const handle = readResourceId(resource.resourceId);
-    if (
-      createCalendarId(handle.calendarUrl) !== resource.calendarId ||
-      handle.resourceUrl !== resource.url
-    ) {
-      throw accessDenied();
-    }
-    assertResourceUrl(calendar, resource.url);
-  };
 
   return {
     listCalendars,

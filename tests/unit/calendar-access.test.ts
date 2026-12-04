@@ -63,7 +63,7 @@ const resource = {
 const config = loadConfig({
   CALDAV_USERNAME: "test@example.com",
   CALDAV_PASSWORD: "test",
-  CALDAV_ALLOWED_CALENDAR_ID: id,
+  CALDAV_ALLOWED_CALENDAR_IDS: id,
 });
 const range = { start: "2026-09-12T00:00:00Z", end: "2026-09-13T00:00:00Z" };
 const eventInput = {
@@ -109,11 +109,17 @@ beforeEach(() => {
   }
 });
 
+afterEach(async () => {
+  for (const cleanup of close.splice(0)) {
+    await cleanup();
+  }
+});
+
 describe("multiple-calendar MCP access", () => {
   const multiConfig = loadConfig({
     CALDAV_USERNAME: "test@example.com",
     CALDAV_PASSWORD: "test",
-    CALDAV_ALLOWED_CALENDAR_ID: `${id}, ${otherId}`,
+    CALDAV_ALLOWED_CALENDAR_IDS: `${id}, ${otherId}`,
   });
 
   it("lists only allowed collections and supports CRUD and UID lookups in both", async () => {
@@ -158,15 +164,21 @@ describe("multiple-calendar MCP access", () => {
         expect(result.isError, JSON.stringify(result)).not.toBe(true);
       }
     }
-    for (const [name, args] of [
-      ["list_events", { calendar_id: createCalendarId(hiddenUrl), ...range }],
+    for (const [name, args, expectedCode] of [
+      [
+        "list_events",
+        { calendar_id: createCalendarId(hiddenUrl), ...range },
+        "CALENDAR_ACCESS_DENIED",
+      ],
       [
         "get_event",
         { calendar_id: createCalendarId(hiddenUrl), uid: "shared-uid" },
+        "CALENDAR_ACCESS_DENIED",
       ],
       [
         "get_event",
         { resource_id: createResourceId(url, `${hiddenUrl}event.ics`) },
+        "VALIDATION_FAILED",
       ],
       [
         "update_event",
@@ -174,19 +186,22 @@ describe("multiple-calendar MCP access", () => {
           resource_id: createResourceId(hiddenUrl, `${hiddenUrl}event.ics`),
           patch: { summary: "Blocked" },
         },
+        "CALENDAR_ACCESS_DENIED",
       ],
       [
         "delete_event",
         { calendar_id: createCalendarId(hiddenUrl), uid: "shared-uid" },
+        "CALENDAR_ACCESS_DENIED",
       ],
       [
         "create_event",
         { calendar_id: createCalendarId(hiddenUrl), ...eventInput },
+        "CALENDAR_ACCESS_DENIED",
       ],
-    ] satisfies ToolCase[]) {
-      expect((await client.callTool({ name, arguments: args })).isError).toBe(
-        true,
-      );
+    ] satisfies Array<[string, Record<string, unknown>, string]>) {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result)).toContain(expectedCode);
     }
     expect(dav.createCalendarObject).toHaveBeenCalledTimes(2);
     expect(dav.updateCalendarObject).toHaveBeenCalledTimes(2);
@@ -224,9 +239,6 @@ describe("multiple-calendar MCP access", () => {
       expect(dav.deleteCalendarObject).not.toHaveBeenCalled();
     },
   );
-});
-afterEach(async () => {
-  for (const cleanup of close.splice(0)) await cleanup();
 });
 
 describe("single-calendar MCP access", () => {
@@ -327,20 +339,51 @@ describe("single-calendar MCP access", () => {
     expect(dav.deleteCalendarObject).not.toHaveBeenCalled();
   });
 
-  it.each([
-    `${otherUrl}secret.ics`,
-    "https://evil.example/secret.ics",
-    `${url}../private/secret.ics`,
-    `${url}%2e%2e/private/secret.ics`,
-    `${url}%2e%2e%2fprivate%2fsecret.ics`,
-    `${url}%252e%252e%252fsecret.ics`,
-    `${url}nested/secret.ics`,
-    `${url}..%5cprivate%5csecret.ics`,
-    `${resourceUrl}?target=private`,
-    `${resourceUrl}#private`,
+  it.each<{ forgedUrl: string; expectedCode: string }>([
+    { forgedUrl: `${otherUrl}secret.ics`, expectedCode: "VALIDATION_FAILED" },
+    {
+      forgedUrl: "https://evil.example/secret.ics",
+      expectedCode: "VALIDATION_FAILED",
+    },
+    {
+      forgedUrl: `${url}../private/secret.ics`,
+      expectedCode: "VALIDATION_FAILED",
+    },
+    {
+      forgedUrl: `${url}%2e%2e/private/secret.ics`,
+      expectedCode: "VALIDATION_FAILED",
+    },
+    {
+      forgedUrl: `${url}%2e%2e%2fprivate%2fsecret.ics`,
+      expectedCode: "CALENDAR_ACCESS_DENIED",
+    },
+    {
+      forgedUrl: `${url}%252e%252e%252fsecret.ics`,
+      expectedCode: "CALENDAR_ACCESS_DENIED",
+    },
+    {
+      forgedUrl: `${url}%25252fsecret.ics`,
+      expectedCode: "CALENDAR_ACCESS_DENIED",
+    },
+    {
+      forgedUrl: `${url}nested/secret.ics`,
+      expectedCode: "CALENDAR_ACCESS_DENIED",
+    },
+    {
+      forgedUrl: `${url}..%5cprivate%5csecret.ics`,
+      expectedCode: "CALENDAR_ACCESS_DENIED",
+    },
+    {
+      forgedUrl: `${resourceUrl}?target=private`,
+      expectedCode: "CALENDAR_ACCESS_DENIED",
+    },
+    {
+      forgedUrl: `${resourceUrl}#private`,
+      expectedCode: "CALENDAR_ACCESS_DENIED",
+    },
   ])(
-    "rejects a forged resource URL before any event request: %s",
-    async (forgedUrl) => {
+    "rejects a forged resource URL before any event request: $forgedUrl",
+    async ({ forgedUrl, expectedCode }) => {
       const client = await connect();
       for (const name of ["get_event", "update_event", "delete_event"]) {
         const result = await client.callTool({
@@ -353,12 +396,34 @@ describe("single-calendar MCP access", () => {
           },
         });
         expect(result.isError).toBe(true);
+        expect(JSON.stringify(result)).toContain(expectedCode);
       }
       expect(dav.fetchCalendarObjects).not.toHaveBeenCalled();
       expect(dav.updateCalendarObject).not.toHaveBeenCalled();
       expect(dav.deleteCalendarObject).not.toHaveBeenCalled();
     },
   );
+
+  it("allows legitimate existing filenames containing a literal percent sign", async () => {
+    const percentUrl = `${url}50%25-off.ics`;
+    const percentResourceId = createResourceId(url, percentUrl);
+    dav.fetchCalendarObjects.mockResolvedValue([
+      { url: percentUrl, data, etag: '"1"' },
+    ]);
+    const client = await connect();
+    for (const [name, args] of [
+      ["list_events", { calendar_id: id, ...range }],
+      ["get_event", { resource_id: percentResourceId }],
+      [
+        "update_event",
+        { resource_id: percentResourceId, patch: { summary: "Updated" } },
+      ],
+      ["delete_event", { resource_id: percentResourceId }],
+    ] satisfies ToolCase[]) {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError, JSON.stringify(result)).not.toBe(true);
+    }
+  });
 
   it.each([
     [],
@@ -385,6 +450,7 @@ describe("single-calendar MCP access", () => {
       ] satisfies ToolCase[]) {
         const result = await client.callTool({ name, arguments: args });
         expect(result.isError).toBe(true);
+        expect(JSON.stringify(result)).toContain("CALENDAR_ACCESS_DENIED");
       }
       expect(dav.fetchCalendarObjects).not.toHaveBeenCalled();
       expect(dav.createCalendarObject).not.toHaveBeenCalled();
@@ -412,11 +478,26 @@ describe("single-calendar MCP access", () => {
     const gateway = createCalDavGateway(config);
     const read = await gateway.getResource(resourceId);
     dav.fetchCalendars.mockResolvedValue([otherCalendar]);
-    await expect(gateway[operation](read, data)).rejects.toMatchObject({
+    const write =
+      operation === "updateResource"
+        ? gateway.updateResource(read, data)
+        : gateway.deleteResource(read);
+    await expect(write).rejects.toMatchObject({
       code: "CALENDAR_ACCESS_DENIED",
     });
     expect(dav.updateCalendarObject).not.toHaveBeenCalled();
     expect(dav.deleteCalendarObject).not.toHaveBeenCalled();
+  });
+
+  it("reuses the just-authorized collection for updateResource read-back", async () => {
+    const gateway = createCalDavGateway(config);
+    const read = await gateway.getResource(resourceId);
+    dav.fetchCalendars.mockClear();
+
+    await gateway.updateResource(read, data);
+
+    expect(dav.fetchCalendars).toHaveBeenCalledTimes(1);
+    expect(dav.updateCalendarObject).toHaveBeenCalledTimes(1);
   });
 
   it("rejects forged write objects and server-returned URLs outside the collection", async () => {
@@ -426,34 +507,92 @@ describe("single-calendar MCP access", () => {
         { ...resource, url: `${otherUrl}secret.ics` },
         data,
       ),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ code: "CALENDAR_ACCESS_DENIED" });
     await expect(
       gateway.deleteResource({ ...resource, calendarId: otherId }),
-    ).rejects.toThrow();
-    dav.fetchCalendarObjects.mockResolvedValue([
-      { url: `${otherUrl}secret.ics`, data },
-    ]);
-    await expect(gateway.listResources(id)).rejects.toMatchObject({
-      code: "CALENDAR_ACCESS_DENIED",
-    });
+    ).rejects.toMatchObject({ code: "CALENDAR_ACCESS_DENIED" });
+    for (const badServerUrl of [
+      `${otherUrl}secret.ics`,
+      "not-a-valid-url",
+      "/123/calendars/private/secret.ics",
+    ]) {
+      dav.fetchCalendarObjects.mockResolvedValue([{ url: badServerUrl, data }]);
+      await expect(gateway.listResources(id)).rejects.toMatchObject({
+        code: "CALENDAR_ACCESS_DENIED",
+      });
+    }
     expect(dav.updateCalendarObject).not.toHaveBeenCalled();
     expect(dav.deleteCalendarObject).not.toHaveBeenCalled();
   });
 
+  it("rejects out-of-collection URLs returned during getResource fallback", async () => {
+    const gateway = createCalDavGateway(config);
+    dav.fetchCalendarObjects
+      .mockRejectedValueOnce(new Error("multi-get unsupported"))
+      .mockResolvedValueOnce([{ url: `${otherUrl}secret.ics`, data }]);
+    await expect(gateway.getResource(resourceId)).rejects.toMatchObject({
+      code: "CALENDAR_ACCESS_DENIED",
+    });
+  });
+
   it.each([
+    "",
+    ".",
+    "..",
     "../private/event.ics",
     "%2e%2e%2fprivate%2fevent.ics",
     "%252fsecret.ics",
+    "%255csecret.ics",
+    "%25252fsecret.ics",
+    "%2500.ics",
+    "bad%zz.ics",
+    "%E0%A4%A",
+    "http:",
     `${otherUrl}event.ics`,
   ])(
-    "rejects create filenames that escape the collection: %s",
+    "rejects create filenames that escape or are malformed: %s",
     async (filename) => {
       await expect(
         createCalDavGateway(config).createResource(id, filename, data),
-      ).rejects.toThrow();
+      ).rejects.toMatchObject({ code: "CALENDAR_ACCESS_DENIED" });
       expect(dav.createCalendarObject).not.toHaveBeenCalled();
     },
   );
+
+  it("creates resources cleanly when the collection URL omits a trailing slash", async () => {
+    const noSlashUrl = url.slice(0, -1);
+    const noSlashId = createCalendarId(noSlashUrl);
+    const noSlashConfig = loadConfig({
+      CALDAV_USERNAME: "test@example.com",
+      CALDAV_PASSWORD: "test",
+      CALDAV_ALLOWED_CALENDAR_IDS: noSlashId,
+    });
+    dav.fetchCalendars.mockResolvedValue([
+      { url: noSlashUrl, displayName: "Shared" },
+    ]);
+    dav.fetchCalendarObjects.mockResolvedValue([
+      { url: `${noSlashUrl}/event.ics`, data, etag: '"1"' },
+    ]);
+
+    const created = await createCalDavGateway(noSlashConfig).createResource(
+      noSlashId,
+      "event.ics",
+      data,
+    );
+
+    expect(created.url).toBe(`${noSlashUrl}/event.ics`);
+    expect(dav.createCalendarObject).toHaveBeenCalledOnce();
+  });
+
+  it("fails closed when allowedCalendarIds is empty or invalid programmatically", async () => {
+    for (const allowedCalendarIds of [[], ["not-a-calendar-id"]]) {
+      const gateway = createCalDavGateway({ ...config, allowedCalendarIds });
+      await expect(gateway.listCalendars()).rejects.toMatchObject({
+        code: "CALENDAR_ACCESS_DENIED",
+      });
+    }
+    expect(dav.fetchCalendarObjects).not.toHaveBeenCalled();
+  });
 
   it("does not search another calendar when the UID is absent", async () => {
     dav.fetchCalendarObjects.mockResolvedValue([]);

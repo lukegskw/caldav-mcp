@@ -24,7 +24,7 @@ describe("loadConfig", () => {
   it("accepts a collection ID, not a display name", () => {
     const id = createCalendarId("https://example.com/calendars/shared/");
     expect(
-      loadConfig({ ...iCloudEnvironment, CALDAV_ALLOWED_CALENDAR_ID: id })
+      loadConfig({ ...iCloudEnvironment, CALDAV_ALLOWED_CALENDAR_IDS: id })
         .allowedCalendarIds,
     ).toEqual([id]);
   });
@@ -35,11 +35,29 @@ describe("loadConfig", () => {
       expect(() =>
         loadConfig({
           ...iCloudEnvironment,
-          CALDAV_ALLOWED_CALENDAR_ID: value,
+          CALDAV_ALLOWED_CALENDAR_IDS: value,
         }),
       ).toThrow();
     },
   );
+
+  it("rejects non-canonical calendar IDs at startup", () => {
+    const calendarUrl = "https://example.com/calendars/shared/";
+    const reorderedJsonId = Buffer.from(
+      JSON.stringify({ calendarUrl, version: 1 }),
+      "utf8",
+    ).toString("base64url");
+    const paddedBase64Id = `${createCalendarId(calendarUrl)}=`;
+
+    for (const nonCanonical of [reorderedJsonId, paddedBase64Id]) {
+      expect(() =>
+        loadConfig({
+          ...iCloudEnvironment,
+          CALDAV_ALLOWED_CALENDAR_IDS: nonCanonical,
+        }),
+      ).toThrow();
+    }
+  });
 
   it("parses comma-separated IDs, trims whitespace and deduplicates", () => {
     const first = createCalendarId("https://example.com/calendars/first/");
@@ -47,7 +65,7 @@ describe("loadConfig", () => {
     expect(
       loadConfig({
         ...iCloudEnvironment,
-        CALDAV_ALLOWED_CALENDAR_ID: ` ${first}, ${second} , ${first} `,
+        CALDAV_ALLOWED_CALENDAR_IDS: ` ${first}, ${second} , ${first} `,
       }).allowedCalendarIds,
     ).toEqual([first, second]);
   });
@@ -59,7 +77,7 @@ describe("loadConfig", () => {
       expect(() =>
         loadConfig({
           ...iCloudEnvironment,
-          CALDAV_ALLOWED_CALENDAR_ID: value.replaceAll("{id}", id),
+          CALDAV_ALLOWED_CALENDAR_IDS: value.replaceAll("{id}", id),
         }),
       ).toThrow();
     },
