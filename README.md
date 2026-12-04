@@ -392,17 +392,18 @@ CALDAV_MCP_TRANSPORT=streamable-http pnpm start
 
 All settings use the `CALDAV_` or `CALDAV_MCP_` prefix.
 
-| Variable                        | Required | Default                     | Description                                       |
-| ------------------------------- | -------- | --------------------------- | ------------------------------------------------- |
-| `CALDAV_PROVIDER`               | No       | `icloud`                    | Provider policy. iCloud is the supported profile. |
-| `CALDAV_URL`                    | No       | `https://caldav.icloud.com` | CalDAV discovery URL.                             |
-| `CALDAV_USERNAME`               | Yes      | None                        | Apple Account email.                              |
-| `CALDAV_PASSWORD`               | Yes      | None                        | App-specific password, not the account password.  |
-| `CALDAV_MCP_TRANSPORT`          | No       | `stdio`                     | `stdio` or `streamable-http`.                     |
-| `CALDAV_MCP_HOST`               | No       | `0.0.0.0`                   | HTTP bind address.                                |
-| `CALDAV_MCP_PORT`               | No       | `8100`                      | HTTP listening port.                              |
-| `CALDAV_MCP_LOG_LEVEL`          | No       | `INFO`                      | Application log level.                            |
-| `CALDAV_MCP_REQUEST_TIMEOUT_MS` | No       | `30000`                     | CalDAV request timeout.                           |
+| Variable                        | Required | Default                     | Description                                                                                 |
+| ------------------------------- | -------- | --------------------------- | ------------------------------------------------------------------------------------------- |
+| `CALDAV_PROVIDER`               | No       | `icloud`                    | Provider policy. iCloud is the supported profile.                                           |
+| `CALDAV_URL`                    | No       | `https://caldav.icloud.com` | CalDAV discovery URL.                                                                       |
+| `CALDAV_USERNAME`               | Yes      | None                        | Apple Account email.                                                                        |
+| `CALDAV_PASSWORD`               | Yes      | None                        | App-specific password, not the account password.                                            |
+| `CALDAV_ALLOWED_CALENDAR_IDS`   | No       | Unrestricted                | One or more exact `calendar_id` values from `list_calendars`, comma-separated; never names. |
+| `CALDAV_MCP_TRANSPORT`          | No       | `stdio`                     | `stdio` or `streamable-http`.                                                               |
+| `CALDAV_MCP_HOST`               | No       | `0.0.0.0`                   | HTTP bind address.                                                                          |
+| `CALDAV_MCP_PORT`               | No       | `8100`                      | HTTP listening port.                                                                        |
+| `CALDAV_MCP_LOG_LEVEL`          | No       | `INFO`                      | Application log level.                                                                      |
+| `CALDAV_MCP_REQUEST_TIMEOUT_MS` | No       | `30000`                     | CalDAV request timeout.                                                                     |
 
 The core retains an experimental `generic` provider policy and configurable URL to keep
 Apple extensions isolated from the shared iCalendar implementation. No compatibility
@@ -410,6 +411,70 @@ with other providers is currently claimed.
 
 Secrets must be supplied through the deployment platform or environment. Never commit
 `.env`, pass credentials as MCP tool arguments, or include them in diagnostic reports.
+
+### Restrict access to selected iCloud calendars (including shared calendars)
+
+1. In a **trusted, temporary local MCP connection**, leave
+   `CALDAV_ALLOWED_CALENDAR_IDS` unset and call `list_calendars`. Do not connect this
+   unrestricted instance to an untrusted or less-trusted MCP client.
+2. Copy the exact `calendar_id` of each desired collection. This opaque ID encodes
+   the CalDAV collection URL, not its display name; renaming the calendar does
+   not change the restriction. Shared calendars must already be accessible to
+   the configured Apple Account, with write permission if writes are needed.
+3. Stop the temporary instance. Set `CALDAV_ALLOWED_CALENDAR_IDS` and restart the
+   server. Verify that `list_calendars` returns only the intended calendars before
+   connecting other clients. Never automatically discover a replacement ID by
+   calendar name.
+
+Use the same variable for one calendar or a comma-separated allowlist:
+
+```dotenv
+# One calendar:
+CALDAV_ALLOWED_CALENDAR_IDS=<calendar_id_1>
+# Or multiple calendars (replace the line above):
+CALDAV_ALLOWED_CALENDAR_IDS=<calendar_id_1>,<calendar_id_2>
+```
+
+Whitespace around IDs is ignored and duplicate IDs are deduplicated. Empty
+entries (including a trailing comma) or any malformed or non-canonical ID reject
+the entire configuration; they never disable the restriction.
+
+For example, when deploying with Docker on an internal network shared only with
+your MCP client:
+
+```sh
+# Add the following to a private .env file alongside your existing credentials:
+# CALDAV_ALLOWED_CALENDAR_IDS=<exact calendar_id copied from list_calendars>
+
+docker run --rm --name caldav-mcp \
+  --network mcp-internal \
+  --env-file .env \
+  -e CALDAV_MCP_TRANSPORT=streamable-http \
+  --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  ghcr.io/lukegskw/caldav-mcp:latest
+```
+
+Ensure `.env` contains the actual `CALDAV_ALLOWED_CALENDAR_IDS`, not just the
+commented example. Configure your MCP client on the same private Docker network
+to use the Streamable HTTP endpoint `http://caldav-mcp:8100/mcp`. No host port
+needs to be published. Do not give untrusted clients the Apple credentials, the
+MCP container's environment/filesystem, or access to the Docker socket.
+
+With the restriction set, all six tools are scoped to these collections, including
+UID lookups, raw iCalendar reads, recurring-event handles, and writes. Forged or
+previously obtained IDs for other calendars cannot grant access. Discovery is
+rechecked before every event operation and immediately before update/delete;
+if **any** allowed collection is missing, changed or ambiguous, or discovery fails,
+**all** calendar access is blocked, including otherwise valid allowlist entries,
+without using cached permissions or falling back to another calendar. Blank or
+malformed values fail configuration validation. **Only an absent variable disables
+the restriction** and preserves the original account-wide behavior.
+
+This is an MCP application-level boundary, not an Apple-side credential scope:
+the app-specific password still grants account-level CalDAV access. Anyone who
+can change the server configuration or use those credentials directly can bypass
+it. The HTTP endpoint has no built-in authentication; keep it on a trusted private
+network (or behind an authenticated gateway), never on a public port.
 
 ## MCP client setup
 
