@@ -16,7 +16,7 @@ describe("container publication metadata", () => {
       readProjectFile(".github/workflows/publish.yml"),
     ]);
 
-    expect(dockerfile).toContain("FROM node:24-bookworm-slim");
+    expect(dockerfile).toContain("FROM node:26-bookworm-slim");
     expect(dockerfile).toContain("USER caldav");
     expect(dockerfile).not.toContain("COPY .env");
     expect(dockerfile).toContain('ENTRYPOINT ["node", "dist/main.js"]');
