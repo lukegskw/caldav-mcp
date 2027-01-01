@@ -1,4 +1,4 @@
-# CalDAV MCP Server
+# CalDAV MCP Server (iCloud Calendar)
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![CI](https://github.com/lukegskw/caldav-mcp/actions/workflows/container.yml/badge.svg)](https://github.com/lukegskw/caldav-mcp/actions/workflows/container.yml)
@@ -6,30 +6,42 @@
 [![npm downloads](https://img.shields.io/npm/dm/@lukegskw/caldav-mcp?logo=npm)](https://www.npmjs.com/package/@lukegskw/caldav-mcp)
 [![Container](https://img.shields.io/badge/GHCR-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white)](https://github.com/lukegskw/caldav-mcp/pkgs/container/caldav-mcp)
 [![MCP Registry](https://img.shields.io/badge/MCP_Registry-listed-5A67D8)](https://registry.modelcontextprotocol.io/?q=io.github.lukegskw%2Fcaldav-mcp)
+[![Glama MCP Server](https://glama.ai/mcp/servers/lukegskw/caldav-mcp/badges/score.svg)](https://glama.ai/mcp/servers/lukegskw/caldav-mcp)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-**CalDAV MCP Server** is a Model Context Protocol server for managing iCloud Calendar
-events, including native support for multiple `VALARM` reminders on one event.
+**CalDAV MCP Server** is a cross-platform (Linux, Docker, macOS, Windows) Model Context
+Protocol server for managing **iCloud Calendar** events over CalDAV — with lossless
+RFC 5545 patching, ETag concurrency protection, native multi-`VALARM` reminders, and
+Apple Calendar travel time.
 
-iCloud Calendar is the only provider officially supported and manually validated in the
-first release. The server works with any MCP client that supports `stdio` or Streamable
-HTTP.
+Unlike macOS-only AppleScript wrappers, it talks directly to iCloud over CalDAV and
+works with any MCP client supporting `stdio` or Streamable HTTP. iCloud Calendar is the
+only provider officially supported and manually validated in the current release.
 
 This independent project is not affiliated with, authorized, sponsored, or approved by
 Apple Inc. Apple and iCloud are trademarks of their respective owner.
 
+![CalDAV MCP Server overview](https://raw.githubusercontent.com/lukegskw/caldav-mcp/main/docs/assets/social-preview.png)
+
 ## Quick start
 
 Create an [Apple app-specific password](https://support.apple.com/en-us/102654), then
-pick the option for your client.
+pick your client:
 
-**Claude Desktop (one click, no Node.js install):** download
-[`caldav-mcp.mcpb`](https://github.com/lukegskw/caldav-mcp/releases/latest/download/caldav-mcp.mcpb),
-open it with Claude Desktop, and enter your Apple Account email and app-specific
-password. See [Claude Desktop extension](#claude-desktop-extension-recommended).
+[![Install in Claude Desktop](https://img.shields.io/badge/Claude_Desktop-Download_.mcpb-D97757?style=for-the-badge&logo=claude&logoColor=white)](https://github.com/lukegskw/caldav-mcp/releases/latest/download/caldav-mcp.mcpb)
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_MCP-0098FF?style=for-the-badge&logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect/mcp/install?name=icloud-calendar&inputs=%5B%7B%22id%22%3A%22caldav_username%22%2C%22type%22%3A%22promptString%22%2C%22description%22%3A%22Apple%20Account%20email%22%7D%2C%7B%22id%22%3A%22caldav_password%22%2C%22type%22%3A%22promptString%22%2C%22description%22%3A%22Apple%20app-specific%20password%22%2C%22password%22%3Atrue%7D%5D&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22--yes%22%2C%22%40lukegskw%2Fcaldav-mcp%40latest%22%5D%2C%22env%22%3A%7B%22CALDAV_USERNAME%22%3A%22%24%7Binput%3Acaldav_username%7D%22%2C%22CALDAV_PASSWORD%22%3A%22%24%7Binput%3Acaldav_password%7D%22%7D%7D)
+[![Install in Cursor](https://img.shields.io/badge/Cursor-Install_MCP-111111?style=for-the-badge&logo=cursor&logoColor=white)](https://cursor.com/install-mcp?name=icloud-calendar&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyItLXllcyIsIkBsdWtlZ3Nrdy9jYWxkYXYtbWNwQGxhdGVzdCJdLCJlbnYiOnsiQ0FMREFWX1VTRVJOQU1FIjoidXNlckBleGFtcGxlLmNvbSIsIkNBTERBVl9QQVNTV09SRCI6Inh4eHgteHh4eC14eHh4LXh4eHgifX0%3D)
 
-**Any other `stdio` client:** install [Node.js 22 or newer](#nodejs-requirements) and
-add this server to a JSON-configured MCP client such as Gemini CLI or Claude Code:
+- **Claude Desktop (one click, no Node.js install):** download
+  [`caldav-mcp.mcpb`](https://github.com/lukegskw/caldav-mcp/releases/latest/download/caldav-mcp.mcpb),
+  open it with Claude Desktop, and enter your Apple Account email and app-specific
+  password. See [Claude Desktop extension](#claude-desktop-extension-recommended).
+- **Claude Code plugin:** run `/plugin marketplace add lukegskw/caldav-mcp` then
+  `/plugin install caldav-mcp@caldav-mcp`. See [Claude Code](#claude-code).
+- **Gemini CLI extension:** run
+  `gemini extensions install https://github.com/lukegskw/caldav-mcp --auto-update`.
+- **Any other `stdio` client:** install [Node.js 22 or newer](#nodejs-requirements) and
+  add this server to your MCP client JSON configuration:
 
 ```json
 {
@@ -51,8 +63,23 @@ Restart the client and confirm that it lists six calendar tools. See
 below. Keep the configuration file private because it contains the app-specific
 password.
 
+## Why this server?
+
+Naive CalDAV wrappers regenerate `.ics` payloads from scratch, silently stripping
+Apple metadata, time zones, extra reminders, or concurrent edits from your devices.
+This server is built around strict RFC 5545 and security invariants:
+
+| Concern                       | How `@lukegskw/caldav-mcp` handles it                                                                                                                       |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Data loss on edits**        | Patches the existing iCalendar resource in place — preserving unknown properties, Apple extensions, `VTIMEZONE`, recurrence exceptions, and omitted alarms. |
+| **Concurrent edits**          | Enforces optimistic concurrency with `ETag` checks and opaque resource IDs instead of assuming filenames equal event UIDs.                                  |
+| **Agent blast radius**        | Supports a fail-closed calendar allowlist (`CALDAV_ALLOWED_CALENDAR_IDS`) so an AI client can be scoped to a single dedicated or shared calendar.           |
+| **Apple Calendar fidelity**   | Supports multiple `VALARM` reminders per event with Apple alarm extensions and native travel time (`X-APPLE-TRAVEL-DURATION`).                              |
+| **Cross-platform & hardened** | Runs on Linux, Docker (`--read-only`, non-root, pinned digests), macOS, and Windows with no database, no telemetry, and redacted logs.                      |
+
 ## Navigation
 
+- [Why this server?](#why-this-server)
 - [About](#about)
 - [Features](#features)
 - [MCP tools](#mcp-tools)
@@ -60,6 +87,7 @@ password.
 - [Installation](#installation)
 - [Configuration](#configuration)
 - [MCP client setup](#mcp-client-setup)
+- [Glama MCP directory](#glama-mcp-directory)
 - [Verification](#verification)
 - [Limitations](#limitations)
 - [Contributing](#contributing)
@@ -539,8 +567,16 @@ location.
 
 #### Claude Code
 
-[Claude Code](https://code.claude.com/docs/en/mcp) can add the same `stdio` server at
-user scope:
+Install directly as a Claude Code plugin (prompts securely for your Apple Account email
+and app-specific password):
+
+```text
+/plugin marketplace add lukegskw/caldav-mcp
+/plugin install caldav-mcp@caldav-mcp
+```
+
+Alternatively, [Claude Code](https://code.claude.com/docs/en/mcp) can add the same
+`stdio` server at user scope:
 
 ```sh
 claude mcp add --transport stdio --scope user \
@@ -551,6 +587,18 @@ claude mcp add --transport stdio --scope user \
 
 This command places the values in Claude's MCP configuration. Avoid running it where
 shell history is shared or retained insecurely.
+
+#### VS Code
+
+Click the **VS Code** button in [Quick start](#quick-start) to add the server with
+interactive credential prompts, or add an entry to `.vscode/mcp.json` using `npx` and
+VS Code `inputs` for `CALDAV_USERNAME` and `CALDAV_PASSWORD`.
+
+#### Cursor
+
+Click the **Cursor** button in [Quick start](#quick-start) and replace the placeholder
+`CALDAV_USERNAME` and `CALDAV_PASSWORD` values in your Cursor MCP settings with your
+Apple Account email and app-specific password.
 
 #### Codex
 
@@ -660,6 +708,16 @@ in JSON.
 Configuration formats differ between MCP clients. Consult the client's documentation
 for its exact schema and reload or restart it after changing the server definition.
 
+## Glama MCP directory
+
+This server is listed on [Glama](https://glama.ai/mcp/servers/lukegskw/caldav-mcp),
+where you can browse its six tools, inspect its security and quality score, and test
+it online using [MCP Inspector](https://glama.ai/mcp/inspector):
+
+<a href="https://glama.ai/mcp/servers/lukegskw/caldav-mcp">
+  <img width="380" height="200" src="https://glama.ai/mcp/servers/lukegskw/caldav-mcp/badge" alt="CalDAV MCP Server on Glama" />
+</a>
+
 ## Verification
 
 Check the container state and logs:
@@ -733,7 +791,8 @@ Releases are version-driven and automated from `main` so that a partial registry
 can be retried without publishing a second npm version.
 
 1. Prepare the new version with `pnpm release:prepare X.Y.Z`. This synchronizes the npm,
-   MCP Registry, Gemini, and MCP Bundle (`manifest.json`) metadata.
+   MCP Registry, Gemini, Claude Plugin (`.claude-plugin/`), and MCP Bundle
+   (`manifest.json`) metadata.
 2. Run the verification suite, including `pnpm test:distribution` and `pnpm test:mcpb`.
 3. Commit and push the release changes to `main`.
 4. The release workflow validates the commit and creates the matching `vX.Y.Z` tag

@@ -1,0 +1,35 @@
+{
+  "name": "caldav-mcp",
+  "owner": {
+    "name": "lukegskw",
+    "url": "https://github.com/lukegskw"
+  },
+  "metadata": {
+    "description": "iCloud & CalDAV Calendar MCP plugin with lossless RFC 5545 updates, multi-VALARM reminders, and Apple travel time."
+  },
+  "plugins": [
+    {
+      "name": "caldav-mcp",
+      "source": "./",
+      "version": "0.2.2",
+      "description": "Manage iCloud Calendar events with lossless RFC 5545 patching, ETag concurrency, multi-VALARM reminders, and Apple travel time.",
+      "author": {
+        "name": "lukegskw",
+        "url": "https://github.com/lukegskw"
+      },
+      "homepage": "https://github.com/lukegskw/caldav-mcp#readme",
+      "repository": "https://github.com/lukegskw/caldav-mcp",
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": [
+        "icloud",
+        "icloud-calendar",
+        "apple-calendar",
+        "caldav",
+        "calendar",
+        "valarm",
+        "mcp"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "icloud-calendar": {
+      "command": "npx",
+      "args": ["--yes", "@lukegskw/caldav-mcp@latest"],
+      "env": {
+        "CALDAV_USERNAME": "${user_config.username}",
+        "CALDAV_PASSWORD": "${user_config.password}"
+      }
+    }
+  }
+}

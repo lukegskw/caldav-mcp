@@ -1,0 +1,31 @@
+{
+  "name": "caldav-mcp",
+  "version": "0.2.2",
+  "description": "Manage iCloud Calendar events with lossless RFC 5545 patching, ETag concurrency, multi-VALARM reminders, and Apple travel time.",
+  "author": {
+    "name": "lukegskw",
+    "url": "https://github.com/lukegskw"
+  },
+  "homepage": "https://github.com/lukegskw/caldav-mcp#readme",
+  "repository": "https://github.com/lukegskw/caldav-mcp",
+  "license": "MIT",
+  "keywords": [
+    "icloud",
+    "icloud-calendar",
+    "apple-calendar",
+    "caldav",
+    "calendar",
+    "valarm",
+    "mcp"
+  ],
+  "userConfig": {
+    "username": {
+      "description": "Apple Account email address used for iCloud CalDAV.",
+      "sensitive": false
+    },
+    "password": {
+      "description": "Apple app-specific password (xxxx-xxxx-xxxx-xxxx), not your Apple Account password.",
+      "sensitive": true
+    }
+  }
+}
