@@ -9,7 +9,8 @@ services:
     tmpfs:
       - /tmp:size=16m,mode=1777
     environment:
-      CALDAV_PROVIDER: icloud
+      CALDAV_PROVIDER: ${CALDAV_PROVIDER:-icloud}
+      CALDAV_URL: ${CALDAV_URL:-}
       CALDAV_USERNAME: ${CALDAV_USERNAME:?Set CALDAV_USERNAME}
       CALDAV_PASSWORD: ${CALDAV_PASSWORD:?Set CALDAV_PASSWORD}
       # Optional: restrict MCP access to one or more comma-separated calendar_ids from list_calendars.

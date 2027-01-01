@@ -1,7 +1,7 @@
 {
   "name": "caldav-mcp",
-  "version": "0.2.2",
-  "description": "Manage iCloud Calendar events with lossless RFC 5545 patching, ETag concurrency, multi-VALARM reminders, and Apple travel time.",
+  "version": "0.3.0",
+  "description": "Manage iCloud Calendar and generic CalDAV servers (Radicale, Baikal, Nextcloud, Fastmail) with lossless RFC 5545 patching, ETag concurrency, multi-VALARM reminders, and Apple travel time.",
   "author": {
     "name": "lukegskw",
     "url": "https://github.com/lukegskw"
@@ -14,6 +14,10 @@
     "icloud-calendar",
     "apple-calendar",
     "caldav",
+    "radicale",
+    "nextcloud",
+    "fastmail",
+    "baikal",
     "calendar",
     "valarm",
     "mcp"

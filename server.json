@@ -1,9 +1,9 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.lukegskw/caldav-mcp",
-  "title": "CalDAV MCP Server",
-  "description": "A TypeScript MCP server for iCloud Calendar with native multi-VALARM support.",
-  "version": "0.2.2",
+  "title": "iCloud & CalDAV Calendar MCP Server",
+  "description": "Cross-platform TypeScript MCP server for iCloud Calendar and generic CalDAV servers (Radicale, Baikal, Nextcloud, Fastmail) with lossless RFC 5545 patching and multi-VALARM support.",
+  "version": "0.3.0",
   "repository": {
     "url": "https://github.com/lukegskw/caldav-mcp",
     "source": "github"
@@ -11,20 +11,34 @@
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/lukegskw/caldav-mcp:0.2.2",
+      "identifier": "ghcr.io/lukegskw/caldav-mcp:0.3.0",
       "transport": {
         "type": "stdio"
       },
       "environmentVariables": [
         {
-          "description": "Your CalDAV username",
+          "description": "CalDAV provider policy: 'icloud' (default) or 'generic' (Radicale, Baikal, Nextcloud, Fastmail, etc.)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false,
+          "name": "CALDAV_PROVIDER"
+        },
+        {
+          "description": "CalDAV server URL (optional for iCloud; required when CALDAV_PROVIDER=generic)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false,
+          "name": "CALDAV_URL"
+        },
+        {
+          "description": "Your CalDAV username or Apple Account email",
           "isRequired": true,
           "format": "string",
           "isSecret": false,
           "name": "CALDAV_USERNAME"
         },
         {
-          "description": "Your CalDAV password or app-specific password",
+          "description": "Your CalDAV password or Apple app-specific password",
           "isRequired": true,
           "format": "string",
           "isSecret": true,
@@ -35,20 +49,34 @@
     {
       "registryType": "npm",
       "identifier": "@lukegskw/caldav-mcp",
-      "version": "0.2.2",
+      "version": "0.3.0",
       "transport": {
         "type": "stdio"
       },
       "environmentVariables": [
         {
-          "description": "Your CalDAV username",
+          "description": "CalDAV provider policy: 'icloud' (default) or 'generic' (Radicale, Baikal, Nextcloud, Fastmail, etc.)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false,
+          "name": "CALDAV_PROVIDER"
+        },
+        {
+          "description": "CalDAV server URL (optional for iCloud; required when CALDAV_PROVIDER=generic)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false,
+          "name": "CALDAV_URL"
+        },
+        {
+          "description": "Your CalDAV username or Apple Account email",
           "isRequired": true,
           "format": "string",
           "isSecret": false,
           "name": "CALDAV_USERNAME"
         },
         {
-          "description": "Your CalDAV password or app-specific password",
+          "description": "Your CalDAV password or Apple app-specific password",
           "isRequired": true,
           "format": "string",
           "isSecret": true,

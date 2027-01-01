@@ -83,6 +83,28 @@ describe("loadConfig", () => {
     },
   );
 
+  it("treats blank CALDAV_PROVIDER and CALDAV_URL as iCloud defaults", () => {
+    const config = loadConfig({
+      ...iCloudEnvironment,
+      CALDAV_PROVIDER: "",
+      CALDAV_URL: "",
+    });
+
+    expect(config.provider).toBe("icloud");
+    expect(config.url).toBe("https://caldav.icloud.com");
+  });
+
+  it("accepts a generic provider when CALDAV_URL is supplied", () => {
+    const config = loadConfig({
+      ...iCloudEnvironment,
+      CALDAV_PROVIDER: "generic",
+      CALDAV_URL: "https://caldav.example.com/dav/",
+    });
+
+    expect(config.provider).toBe("generic");
+    expect(config.url).toBe("https://caldav.example.com/dav/");
+  });
+
   it("requires a URL for the generic provider", () => {
     expect(() =>
       loadConfig({

@@ -1,7 +1,7 @@
 {
   "name": "caldav-mcp",
-  "version": "0.2.2",
-  "description": "Manage iCloud and CalDAV calendars with native multi-VALARM support from Gemini CLI.",
+  "version": "0.3.0",
+  "description": "Manage iCloud Calendar and generic CalDAV calendars (Radicale, Baikal, Nextcloud, Fastmail) with lossless RFC 5545 patching and multi-VALARM support from Gemini CLI.",
   "mcpServers": {
     "icloud-calendar": {
       "command": "npx",

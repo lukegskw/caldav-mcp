@@ -60,7 +60,9 @@ describe("container publication metadata", () => {
     expect(serverJson).toContain(
       `"identifier": "ghcr.io/lukegskw/caldav-mcp:${SERVER_VERSION}"`,
     );
-    expect(serverJson).not.toContain('"name": "CALDAV_URL"');
+    expect(serverJson).toContain('"name": "CALDAV_PROVIDER"');
+    expect(serverJson).toContain('"name": "CALDAV_URL"');
+    expect(serverJson).toContain('"isRequired": false');
     expect(readme).toContain('"@lukegskw/caldav-mcp@latest"');
     expect(workflow).toContain("branches: [main]");
     expect(workflow).toContain("Create release tag");

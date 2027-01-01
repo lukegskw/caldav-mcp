@@ -13,6 +13,11 @@ const isCanonicalCalendarId = (value: string): boolean => {
   }
 };
 
+const optionalProviderSchema = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  z.enum(["generic", "icloud"]).default("icloud"),
+);
+
 const optionalUrlSchema = z.preprocess(
   (value) => (value === "" ? undefined : value),
   z.url().optional(),
@@ -20,7 +25,7 @@ const optionalUrlSchema = z.preprocess(
 
 const environmentSchema = z
   .object({
-    CALDAV_PROVIDER: z.enum(["generic", "icloud"]).default("icloud"),
+    CALDAV_PROVIDER: optionalProviderSchema,
     CALDAV_URL: optionalUrlSchema,
     CALDAV_USERNAME: z.string().min(1),
     CALDAV_PASSWORD: z.string().min(1),

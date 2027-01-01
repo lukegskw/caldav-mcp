@@ -1,4 +1,4 @@
-# CalDAV MCP Server (iCloud Calendar)
+# CalDAV MCP Server (iCloud & Self-Hosted CalDAV)
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![CI](https://github.com/lukegskw/caldav-mcp/actions/workflows/container.yml/badge.svg)](https://github.com/lukegskw/caldav-mcp/actions/workflows/container.yml)
@@ -10,13 +10,14 @@
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 **CalDAV MCP Server** is a cross-platform (Linux, Docker, macOS, Windows) Model Context
-Protocol server for managing **iCloud Calendar** events over CalDAV — with lossless
+Protocol server for managing **iCloud Calendar** and **RFC 4791 CalDAV** servers
+(**Radicale**, **Baikal**, **Nextcloud**, **Fastmail**, etc.) — built for lossless
 RFC 5545 patching, ETag concurrency protection, native multi-`VALARM` reminders, and
 Apple Calendar travel time.
 
-Unlike macOS-only AppleScript wrappers, it talks directly to iCloud over CalDAV and
-works with any MCP client supporting `stdio` or Streamable HTTP. iCloud Calendar is the
-only provider officially supported and manually validated in the current release.
+Unlike macOS-only AppleScript wrappers, it talks directly over CalDAV and works with any
+MCP client supporting `stdio` or Streamable HTTP. **iCloud Calendar** is manually
+validated and **Radicale** is integration-tested in CI on every commit and release.
 
 This independent project is not affiliated with, authorized, sponsored, or approved by
 Apple Inc. Apple and iCloud are trademarks of their respective owner.
@@ -77,9 +78,22 @@ This server is built around strict RFC 5545 and security invariants:
 | **Apple Calendar fidelity**   | Supports multiple `VALARM` reminders per event with Apple alarm extensions and native travel time (`X-APPLE-TRAVEL-DURATION`).                              |
 | **Cross-platform & hardened** | Runs on Linux, Docker (`--read-only`, non-root, pinned digests), macOS, and Windows with no database, no telemetry, and redacted logs.                      |
 
+## Provider compatibility
+
+| Provider                                                           | `CALDAV_PROVIDER`    | Status                        | Notes                                                                                                                            |
+| ------------------------------------------------------------------ | -------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| **Apple iCloud Calendar**                                          | `icloud` _(default)_ | Official (manually validated) | Uses `https://caldav.icloud.com`, emits Apple alarm extensions and `X-APPLE-TRAVEL-DURATION`. Requires an app-specific password. |
+| **Radicale**                                                       | `generic`            | Official (CI-validated)       | Integration-tested on every commit and release (`CRUD`, `ETag` conflicts, `RRULE`, all-day, multi-`VALARM`, allowlist).          |
+| **Nextcloud, Baikal, Fastmail, Synology & other RFC 4791 servers** | `generic`            | Supported via standard CalDAV | Set `CALDAV_PROVIDER=generic` and `CALDAV_URL`. Omits Apple-only alarm extensions.                                               |
+
+Running this server against another CalDAV provider? Share your setup or report
+provider-specific quirks in the
+[Provider Compatibility Matrix discussion](https://github.com/lukegskw/caldav-mcp/discussions/93).
+
 ## Navigation
 
 - [Why this server?](#why-this-server)
+- [Provider compatibility](#provider-compatibility)
 - [About](#about)
 - [Features](#features)
 - [MCP tools](#mcp-tools)
@@ -420,22 +434,53 @@ CALDAV_MCP_TRANSPORT=streamable-http pnpm start
 
 All settings use the `CALDAV_` or `CALDAV_MCP_` prefix.
 
-| Variable                        | Required | Default                     | Description                                                                                 |
-| ------------------------------- | -------- | --------------------------- | ------------------------------------------------------------------------------------------- |
-| `CALDAV_PROVIDER`               | No       | `icloud`                    | Provider policy. iCloud is the supported profile.                                           |
-| `CALDAV_URL`                    | No       | `https://caldav.icloud.com` | CalDAV discovery URL.                                                                       |
-| `CALDAV_USERNAME`               | Yes      | None                        | Apple Account email.                                                                        |
-| `CALDAV_PASSWORD`               | Yes      | None                        | App-specific password, not the account password.                                            |
-| `CALDAV_ALLOWED_CALENDAR_IDS`   | No       | Unrestricted                | One or more exact `calendar_id` values from `list_calendars`, comma-separated; never names. |
-| `CALDAV_MCP_TRANSPORT`          | No       | `stdio`                     | `stdio` or `streamable-http`.                                                               |
-| `CALDAV_MCP_HOST`               | No       | `0.0.0.0`                   | HTTP bind address.                                                                          |
-| `CALDAV_MCP_PORT`               | No       | `8100`                      | HTTP listening port.                                                                        |
-| `CALDAV_MCP_LOG_LEVEL`          | No       | `INFO`                      | Application log level.                                                                      |
-| `CALDAV_MCP_REQUEST_TIMEOUT_MS` | No       | `30000`                     | CalDAV request timeout.                                                                     |
+| Variable                        | Required    | Default                     | Description                                                                                 |
+| ------------------------------- | ----------- | --------------------------- | ------------------------------------------------------------------------------------------- |
+| `CALDAV_PROVIDER`               | No          | `icloud`                    | Provider policy: `icloud` (default) or `generic` (Radicale, Baikal, Nextcloud, Fastmail).   |
+| `CALDAV_URL`                    | Conditional | `https://caldav.icloud.com` | CalDAV discovery URL. Optional for `icloud`; required when `CALDAV_PROVIDER=generic`.       |
+| `CALDAV_USERNAME`               | Yes         | None                        | CalDAV username or Apple Account email.                                                     |
+| `CALDAV_PASSWORD`               | Yes         | None                        | CalDAV password or Apple app-specific password (never your Apple Account password).         |
+| `CALDAV_ALLOWED_CALENDAR_IDS`   | No          | Unrestricted                | One or more exact `calendar_id` values from `list_calendars`, comma-separated; never names. |
+| `CALDAV_MCP_TRANSPORT`          | No          | `stdio`                     | `stdio` or `streamable-http`.                                                               |
+| `CALDAV_MCP_HOST`               | No          | `0.0.0.0`                   | HTTP bind address.                                                                          |
+| `CALDAV_MCP_PORT`               | No          | `8100`                      | HTTP listening port.                                                                        |
+| `CALDAV_MCP_LOG_LEVEL`          | No          | `INFO`                      | Application log level.                                                                      |
+| `CALDAV_MCP_REQUEST_TIMEOUT_MS` | No          | `30000`                     | CalDAV request timeout.                                                                     |
 
-The core retains an experimental `generic` provider policy and configurable URL to keep
-Apple extensions isolated from the shared iCalendar implementation. No compatibility
-with other providers is currently claimed.
+### Self-hosted and generic CalDAV servers (Radicale, Baikal, Nextcloud, Fastmail)
+
+Set `CALDAV_PROVIDER=generic` and supply your server's CalDAV URL via `CALDAV_URL`.
+In `generic` mode, Apple-specific alarm properties (`X-WR-ALARMUID`,
+`X-APPLE-DEFAULT-ALARM`) are omitted while keeping full RFC 5545 `VALARM`, recurrence,
+ETag concurrency, and `CALDAV_ALLOWED_CALENDAR_IDS` support.
+
+```json
+{
+  "mcpServers": {
+    "caldav": {
+      "command": "npx",
+      "args": ["--yes", "@lukegskw/caldav-mcp@latest"],
+      "env": {
+        "CALDAV_PROVIDER": "generic",
+        "CALDAV_URL": "https://caldav.example.com/dav/",
+        "CALDAV_USERNAME": "alice",
+        "CALDAV_PASSWORD": "app-password"
+      }
+    }
+  }
+}
+```
+
+With Docker Compose (`compose.example.yaml`), export the same variables before starting
+the container:
+
+```sh
+export CALDAV_PROVIDER='generic'
+export CALDAV_URL='https://caldav.example.com/dav/'
+export CALDAV_USERNAME='alice'
+export CALDAV_PASSWORD='app-password'
+docker compose -f compose.example.yaml up -d
+```
 
 Secrets must be supplied through the deployment platform or environment. Never commit
 `.env`, pass credentials as MCP tool arguments, or include them in diagnostic reports.
@@ -761,7 +806,10 @@ Finally, connect with an MCP client and confirm that all six tools are listed.
 - Event list ranges are limited to 366 days and pages to 500 results.
 - Events may contain at most 20 alarms.
 - Attendee scheduling is outside the current scope.
-- Providers other than iCloud are not officially supported.
+- Only iCloud Calendar (manual validation) and Radicale (CI integration tests) are
+  continuously verified; other RFC 4791 CalDAV servers are supported through
+  `CALDAV_PROVIDER=generic` and community reports in
+  [GitHub Discussions](https://github.com/lukegskw/caldav-mcp/discussions).
 
 Review [SECURITY.md](SECURITY.md) before reporting a security
 issue or attaching diagnostics.
