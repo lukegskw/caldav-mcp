@@ -55,6 +55,12 @@ check(
   "MCP Registry name must match package.json mcpName",
 );
 check(
+  typeof serverMetadata.description === "string" &&
+    serverMetadata.description.length > 0 &&
+    serverMetadata.description.length <= 100,
+  "MCP Registry server.json description must be 1 to 100 characters",
+);
+check(
   packageMetadata.repository?.url === `${repositoryUrl}.git`,
   "package.json repository URL is unexpected",
 );
